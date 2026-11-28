@@ -92,8 +92,8 @@ _P = {name: i for i, name in enumerate(_PARAM_COLS)}
 
 # Exercise-related defaults (Breton 2008 parameters not present in CSV).
 _EXERCISE_DEFAULTS = {
-    "alpha_GE": 0.01,       # glucose effectiveness sensitivity
-    "alpha_SI": 0.01,       # insulin sensitivity sensitivity
+    "alpha_GE": 0.80,       # = MODIFICATIONS.md default (was 0.01, inconsistent)
+    "alpha_SI": 1.20,       # = MODIFICATIONS.md default (was 0.01, inconsistent)
     "tau_GE_on": 15.0,      # glucose effectiveness time constant (min)
     "tau_SI_on": 15.0,      # insulin sensitivity on-time constant (min)
     "tau_SI_off": 120.0,    # insulin sensitivity off-time constant (min)

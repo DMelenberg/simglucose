@@ -160,6 +160,49 @@ class TestNumericalEquivalence:
         mae = float(np.abs(scipy_bgs - torch_bgs).mean())
         assert mae < 0.001, f"MAE {mae:.6f} mg/dL unexpectedly large"
 
+class TestExerciseEquivalence:
+    """Backends must also agree when the Breton exercise states are active (ROADMAP C3)."""
+
+    def test_exercise_trajectory_matches_scipy(self):
+        from simglucose.patient.t1dpatient_torch import _EXERCISE_DEFAULTS as ex
+
+        name, steps = "adolescent#001", 360
+
+        def hr(t):
+            return 150.0 if 60 <= t < 90 else 70.0  # 30 min exercise, then rest
+
+        # scipy reference via its legacy exercise inputs (params attributes)
+        p = T1DPatient.withName(name)
+        params = p._params.copy()
+        for k in ("alpha_GE", "alpha_SI", "tau_GE_on", "tau_SI_on", "tau_SI_off"):
+            params[k] = ex[k]
+        params["resting_heart_rate"] = ex["resting_heart_rate"]
+        params["max_heart_rate"] = ex["max_heart_rate"]
+        p._params = params
+        basal = float(params.u2ss * params.BW / 6000.0)
+        scipy_bgs = []
+        for _ in range(steps):
+            p._params["current_heart_rate"] = hr(int(p.t))
+            scipy_bgs.append(p.observation.Gsub)
+            p.step(ScipyAction(CHO=0.0, insulin=basal))
+
+        tp = T1DPatientTorch.from_patient_names([name], n_substeps=10, dtype=torch.float64)
+        torch_bgs = [tp.reset()[0].item()]
+        f64 = torch.float64
+        for step in range(1, steps):
+            obs = tp.step(
+                torch.tensor([0.0], dtype=f64),
+                torch.tensor([basal], dtype=f64),
+                heart_rate=torch.tensor([hr(step - 1)], dtype=f64),
+            )
+            torch_bgs.append(obs[0].item())
+
+        scipy_bgs, torch_bgs = np.array(scipy_bgs), np.array(torch_bgs)
+        # exercise must have a visible effect, otherwise the comparison is vacuous
+        assert scipy_bgs[0] - scipy_bgs.min() > 1.0
+        assert np.abs(scipy_bgs - torch_bgs).max() < MAX_ABS_ERROR_MG_DL
+
+
 class TestBatchConsistency:
     """Single-patient run matches batch run with the same patient repeated."""
 

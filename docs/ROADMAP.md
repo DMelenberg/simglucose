@@ -19,7 +19,7 @@ This is the **simulator-side** roadmap. The companion repo `DMelenberg/aid_simul
 | ID | Topic | Status |
 |----|-------|--------|
 | C1 | Legacy-params vs. PhysioState exercise path equivalence | **Open.** No test runs both paths with identical inputs. |
-| C3 | Torch backend equivalence *with exercise* | **Open (new).** `test_torch_patient.py` compares backends only at resting HR; the exercise path is checked only for "Y rises". |
+| C3 | Torch backend equivalence *with exercise* | **Closed.** `TestExerciseEquivalence`: 30 min at HR 150, 6 h, max \|ΔBG\| ≈ 4e-10 mg/dL. Torch exercise defaults fixed to the documented 0.80/1.20 (were 0.01). |
 | — | `phys=None` reduces to upstream | **Covered.** `test_sim_engine.py::test_results_consistency` vs. upstream-generated CSV (`atol=1e-4`). |
 | C2 | Consumer PR #21 pinned an unpublished SHA | **Closed.** PR #21 closed 2026-05-05; HR/tau fields landed via PR #13. |
 | M1 | RK4 vs. dopri5 drift | **Closed.** `tests/test_torch_patient.py`: max \|ΔBG\| < 0.01 mg/dL over 24 h (`adolescent#001`). Skipped without torch. |
@@ -34,7 +34,6 @@ This is the **simulator-side** roadmap. The companion repo `DMelenberg/aid_simul
 ### 3. Next steps (ordered)
 
 1. C1: one behavioural test comparing the legacy-params and PhysioState exercise paths.
-1b. C3: extend the torch-vs-scipy equivalence test with an exercise segment.
 2. M4: document and test `random_init_bg`.
 3. M3 (optional): runtime warning outside the Breton envelope — needs an owner decision on the threshold.
 
