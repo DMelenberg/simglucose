@@ -12,13 +12,15 @@ This is the **simulator-side** roadmap. The companion repo `DMelenberg/aid_simul
 
 ### 1. What happened
 
-`master` and `claude/develop` had both moved the Breton exercise inputs into `PhysioState`, with different field names (master: `heart_rate/resting_hr/max_hr/tau_*`; develop: `exercise_PVO2/exercise_tau_*`). The consumer only builds the master variant, so it was kept; everything else from develop was merged (accessors, schema test, `env.unwrapped` test fixes, sim-engine tolerance, u2ss docs). Also merged: torch `importorskip` (from PR #17) and the matplotlib `plot_date` fix (from PR #14). `MODIFICATIONS.md` was re-verified against code. Target state: `master` is the only branch; superseded branches are kept as `archive/<branch>` tags.
+`master` and `claude/develop` had both moved the Breton exercise inputs into `PhysioState`, with different field names (master: `heart_rate/resting_hr/max_hr/tau_*`; develop: `exercise_PVO2/exercise_tau_*`). The consumer only builds the master variant, so it was kept; everything else from develop was merged (accessors, schema test, `env.unwrapped` test fixes, sim-engine tolerance, u2ss docs). Also merged: torch `importorskip` (from PR #17) and the matplotlib `plot_date` fix (from PR #14). Tests were then pruned to the simulator-protecting set (21 → 11 test functions; assertion-free upstream smoke tests removed). `MODIFICATIONS.md` was re-verified against code. Target state: `master` is the only branch; superseded branches are kept as `archive/<branch>` tags.
 
 ### 2. Status of all open IDs (verified against code on 2026-11-28)
 
 | ID | Topic | Status |
 |----|-------|--------|
 | C1 | Legacy-params vs. PhysioState exercise path equivalence | **Open.** No test runs both paths with identical inputs. |
+| C3 | Torch backend equivalence *with exercise* | **Open (new).** `test_torch_patient.py` compares backends only at resting HR; the exercise path is checked only for "Y rises". |
+| — | `phys=None` reduces to upstream | **Covered.** `test_sim_engine.py::test_results_consistency` vs. upstream-generated CSV (`atol=1e-4`). |
 | C2 | Consumer PR #21 pinned an unpublished SHA | **Closed.** PR #21 closed 2026-05-05; HR/tau fields landed via PR #13. |
 | M1 | RK4 vs. dopri5 drift | **Closed.** `tests/test_torch_patient.py`: max \|ΔBG\| < 0.01 mg/dL over 24 h (`adolescent#001`). Skipped without torch. |
 | M2 | Stability at extreme composite multipliers | **Closed on consumer side** (`tests/test_joint_physio_sanity.py`). |
@@ -32,6 +34,7 @@ This is the **simulator-side** roadmap. The companion repo `DMelenberg/aid_simul
 ### 3. Next steps (ordered)
 
 1. C1: one behavioural test comparing the legacy-params and PhysioState exercise paths.
+1b. C3: extend the torch-vs-scipy equivalence test with an exercise segment.
 2. M4: document and test `random_init_bg`.
 3. M3 (optional): runtime warning outside the Breton envelope — needs an owner decision on the threshold.
 
