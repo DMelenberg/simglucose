@@ -50,7 +50,7 @@ Dalla Man C, Breton MD, Cobelli C (2009). "Physical Activity into the Meal Gluco
 
 ### Modified ODE Terms
 
-**Glucose effectiveness** (line 158-160 in `t1dpatient.py`):
+**Glucose effectiveness** (`t1dpatient.py`, `model()`):
 ```python
 GE_exercise_factor = 1.0 + alpha_GE * Y
 Uiit = Fsnc * GE_exercise_factor  # Non-insulin glucose uptake
@@ -58,7 +58,7 @@ Uiit = Fsnc * GE_exercise_factor  # Non-insulin glucose uptake
 - `alpha_GE` ≈ 0.80 (80% increase during moderate exercise)
 - Validated range: 0.66-0.97 (Breton 2009)
 
-**Insulin sensitivity** (line 162-165 in `t1dpatient.py`):
+**Insulin sensitivity** (`t1dpatient.py`, `model()`):
 ```python
 SI_exercise_factor = 1.0 + alpha_SI * W
 Vmt = Vm0 + Vmx * x[6] * SI_exercise_factor  # Insulin-dependent uptake
@@ -66,20 +66,14 @@ Vmt = Vm0 + Vmx * x[6] * SI_exercise_factor  # Insulin-dependent uptake
 - `alpha_SI` ≈ 1.20 (120% increase during/after exercise)
 - Validated range: 0.81-1.55 (Breton 2009)
 
-### Parameters Added to Patient Object
+### Exercise Inputs
 
-These are **NOT** in the base simglucose patient CSV. We add them dynamically:
+The 62 calibrated parameters are not touched. Exercise inputs reach the ODE in one of two ways:
 
-```python
-patient._params.alpha_GE          # Glucose effectiveness multiplier (default: 0.80)
-patient._params.alpha_SI          # Insulin sensitivity multiplier (default: 1.20)
-patient._params.tau_GE_on         # GE time constant (default: 15 min)
-patient._params.tau_SI_on         # SI rapid on (default: 15 min)
-patient._params.tau_SI_off        # SI slow off (default: 120 min)
-patient._params.resting_heart_rate  # Resting HR (default: 70 bpm)
-patient._params.max_heart_rate      # Max HR (default: 185 bpm)
-patient._params.current_heart_rate  # Updated each step
-```
+- **`PhysioState` (preferred, used by AID_Simulation_Suite)** — `phys.heart_rate`, `phys.resting_hr`, `phys.max_hr` (PVO2 is derived from these inside `model()`), `phys.tau_GE`, `phys.tau_SI_on`, `phys.tau_SI_off`, and the precomputed multipliers `phys.exercise_GE = 1 + alpha_GE·Y`, `phys.exercise_SI = 1 + alpha_SI·W`. See Modification 4.
+- **Legacy (`phys=None`)** — attributes read with `getattr` from the patient params: `alpha_GE`, `alpha_SI`, `tau_GE_on`, `tau_SI_on`, `tau_SI_off`, `resting_heart_rate`, `max_heart_rate`, `current_heart_rate`. Without them the exercise states stay at zero. Kept only for backward compatibility.
+
+Defaults: `alpha_GE = 0.80`, `alpha_SI = 1.20`, `tau_GE = tau_SI_on = 15 min`, `tau_SI_off = 120 min`, HR 70 / 70 / 185 bpm.
 
 ### Validation
 
@@ -96,10 +90,8 @@ patient._params.current_heart_rate  # Updated each step
 
 ### Files Modified
 
-- `simglucose/patient/t1dpatient.py`:
-  - Line 119: Extended state vector from 13 to 16 states
-  - Lines 156-248: Exercise dynamics implementation
-  - Lines 221-248: New ODE equations for x[13], x[14], x[15]
+- `simglucose/patient/t1dpatient.py`: state vector padded from 13 to 16 in `reset()`; exercise terms in `model()` (glucose effectiveness, insulin-dependent uptake, `dxdt[13..15]`).
+- `simglucose/patient/t1dpatient_torch.py`: the same equations in the batched RK4 backend (Modification 5).
 
 ### Impact on Base Model
 
@@ -109,103 +101,25 @@ patient._params.current_heart_rate  # Updated each step
 
 ---
 
-## Modification 2: Safe Parameter Overrides
+## Modification 2: Public Accessors and Basal Override
 
-### Basal Insulin Rate Override
+**Location**: `simglucose/patient/t1dpatient.py` (`T1DPatient`).
 
-**Parameter**: `patient._params.u2ss`
-**Location**: `src/glucose_rl/ode_patient.py:create_patient_from_profile()`
+**What it does**: Read-only properties `body_weight` (BW, kg), `glucose_volume` (Vg, dL/kg) and `insulin_volume` (Vi, L/kg), plus `set_basal_rate_multiplier(factor)`, which scales `u2ss` (steady-state basal insulin) before the simulation starts. Consumers use these instead of reaching into `patient._params`.
 
-**What it does**: Overrides the steady-state basal insulin infusion rate.
+**Safe because**: The properties are reads. `u2ss` enters the ODE only through the basal infusion `basal = u2ss · BW / 6000` (U/min); scaling it is the in-silico equivalent of changing a pump's basal setting and does not alter any physiological parameter.
 
-**Safe because**:
-- `u2ss` is a direct input to the insulin delivery equation
-- Used in line 122 of `t1dpatient.py`: `basal = params.u2ss * params.BW / 6000`
-- Doesn't affect calibrated physiological parameters
-- Clinical equivalent: Adjusting pump basal rate setting
-
-**Default behavior**: If not overridden, uses the patient's calibrated `u2ss` from CSV.
-
-**Use case**: Testing basal-bolus strategies, simulating pump setting changes.
+Initial-glucose overrides and CGM sensor noise are implemented in the consumer (`AID_Simulation_Suite`), not in this fork.
 
 ---
 
-### Initial Glucose Override
-
-**Parameter**: `patient.state[3]` (Gp - plasma glucose)
-**Location**: `src/glucose_rl/env.py:reset()`
-
-**What it does**: Sets the starting glucose level at episode start.
-
-**Safe because**:
-- Only affects initial condition, not dynamics
-- ODE solver evolves state naturally from this starting point
-- Clinical equivalent: Patient's actual glucose when starting CGM
-
-**Default behavior**: If not overridden, uses randomized initial state from simglucose (±10% around basal).
-
-**Use case**: Testing controller recovery from hypo/hyper, varying initial conditions for robustness.
-
----
-
-### CGM Sensor Noise
-
-**Location**: `src/glucose_rl/env.py:_get_observation()`
-**Applied to**: Observation returned to agent (not ODE state)
-
-**What it does**: Adds Gaussian noise to CGM readings to simulate real sensor error.
-
-**Safe because**:
-- Observation-level only (doesn't affect patient state)
-- ODE simulation runs with perfect glucose values
-- Only the agent's observation is noisy
-
-**Realism**: Real CGM sensors have MARD (Mean Absolute Relative Difference) ~9-15%:
-- Dexcom G6: ~9% MARD
-- Abbott Libre 2: ~9.3% MARD
-- Medtronic Guardian 3: ~8.7% MARD
-
-**Default**: No noise (perfect sensor). User can configure via `glucose_noise_std` parameter.
-
-**Use case**: Testing policy robustness to sensor error, offline RL dataset generation with realistic noise.
-
----
-
-## Modification 3: Temporary Insulin Resistance (Stress/Illness)
-
-**Location**: `src/glucose_rl/ode_patient.py` + scenario generators
-**Status**: Planned (Phase 1B)
-
-**What it does**: Temporarily modulates insulin sensitivity to simulate illness, stress, or hormonal effects.
-
-**Implementation approach**:
-```python
-# In patient.model() ODE:
-stress_factor = get_stress_factor(day_of_episode)  # Returns 0.6-1.0
-SI_effective = SI_base * stress_factor
-```
-
-**Safe because**:
-- Time-varying modulation of existing parameters (not breaking calibration)
-- Clinical reality: Insulin needs increase 20-50% during illness
-- Returns to baseline after stress period
-
-**Physiological basis**:
-- Illness (flu, infection): Cytokines → insulin resistance
-- Menstrual cycle (luteal phase): Progesterone → 10-30% increased needs
-- Stress: Cortisol → hepatic glucose production, reduced peripheral uptake
-
-**Use case**: Testing RL adaptation to non-stationary dynamics, robustness to distribution shift.
-
----
-
-## Modification 4: PhysioState Interface
+## Modification 3: PhysioState Interface
 
 **Location**: `simglucose/patient/t1dpatient.py` (the `model()` ODE function, `phys` keyword argument) + `simglucose/patient/t1dpatient_torch.py` (GPU-batched ODE counterpart).
 
 **Status**: Implemented. Multiplier interface added in `3229ecd`; exercise HR + time constants read from `PhysioState` since PR #13 (`872c66b`). A parallel variant from `claude/develop` (`fac004a`, fields `exercise_PVO2`/`exercise_tau_*`) was discarded during the 2026-11 consolidation because the consumer only uses the HR-triple variant.
 
-**What it does**: A unified value-object carrying dimensionless multipliers for circadian, menstrual, daily-SI-drift, and exercise modulations of the calibrated UVA/Padova ODE. The ODE's `model()` accepts an optional `phys` keyword: when `phys is None`, the ODE reduces bit-for-bit to the calibrated UVA/Padova baseline (by construction: every `phys` use sits inside an `if phys is not None` branch; no dedicated regression test yet); when `phys` is supplied, each multiplier scales its target ODE term. The 62 calibrated parameters in `params/vpatient_params.csv` are NEVER modified — the multipliers act as time-varying gains on existing terms.
+**What it does**: A unified value-object carrying dimensionless multipliers for circadian, menstrual, daily-SI-drift, and exercise modulations of the calibrated UVA/Padova ODE. The ODE's `model()` accepts an optional `phys` keyword: when `phys is None`, the ODE reduces bit-for-bit to the calibrated UVA/Padova baseline (by construction: every `phys` use sits inside an `if phys is not None` branch; there is no dedicated bit-identity test against the pre-PhysioState baseline — the consumer's `tests/test_physio_exercise_refactor.py` only asserts seed-reproducibility and Y/Z/W on/off behaviour); when `phys` is supplied, each multiplier scales its target ODE term. The 62 calibrated parameters in `params/vpatient_params.csv` are NEVER modified — the multipliers act as time-varying gains on existing terms.
 
 **Fields**: The following dimensionless multipliers (or minute-valued time constants) are carried on `PhysioState`:
 
@@ -232,11 +146,21 @@ The ODE also exposes two computed properties that aggregate the above fields: `c
 - **Day-to-day SI drift (LogNormal model)**: Kovatchev BP, Breton M, Dalla Man C, Cobelli C (2009). "In silico preclinical trials: a proof of concept in closed-loop control of type 1 diabetes." *J Diabetes Sci Technol* 3(1):44-55. DOI: [10.1177/193229680900300106](https://doi.org/10.1177/193229680900300106)
 - **Exercise dynamics (PVO2 + Y/Z/W ODE extension)**: See Modification 1 above (Dalla Man C, Breton MD, Cobelli C (2009). DOI: [10.1177/193229680900300107](https://doi.org/10.1177/193229680900300107)).
 
-**Safe because**: When `phys=None`, the ODE is byte-for-byte equivalent to the pre-PhysioState UVA/Padova baseline — no code path inside `model()` changes when `phys` is absent. Numerical stability at extreme composite multipliers is not yet covered by a test (ROADMAP M2). The 62 calibrated parameters in `params/vpatient_params.csv` are preserved unchanged. The PhysioState pattern is the only scientifically valid extension mechanism: it adds time-varying gains on existing ODE terms without altering any calibrated constant.
+**Safe because**: When `phys=None`, the ODE is byte-for-byte equivalent to the pre-PhysioState UVA/Padova baseline — no code path inside `model()` changes when `phys` is absent. Numerical stability at extreme multipliers is covered on the consumer side by `tests/test_joint_physio_sanity.py` (all 16 extreme corners give a finite, positive `composite_SI` < 100; a 24 h episode with every multiplier pinned to an extreme and PVO2 = 1 stays NaN-free and in bounds). The 62 calibrated parameters in `params/vpatient_params.csv` are preserved unchanged. The PhysioState pattern is the only scientifically valid extension mechanism: it adds time-varying gains on existing ODE terms without altering any calibrated constant.
 
 **Use case**: On the AID side, `src/glucose_rl/physio_modulations.py` builds a `PhysioState` instance at each one-minute ODE inner step using the current simulation clock, menstrual-cycle day, per-day SI multiplier, and heart-rate sensor reading. `src/glucose_rl/env.py` calls `compute_phys_state()` once per ODE inner step and passes the result to `T1DPatient.step()`, which forwards it to `model()`. `BatchedBloodGlucoseEnv` performs the equivalent GPU-side computation, constructing exercise and heart-rate modulation tensors and passing them through the PyTorch RK4 ODE solver in `simglucose/patient/t1dpatient_torch.py`.
 
 **Related**: The exercise fields in `PhysioState` (`heart_rate`, `resting_hr`, `max_hr`, `tau_GE`, `tau_SI_on`, `tau_SI_off`, `exercise_GE`, `exercise_SI`) feed the Breton 2009 exercise extension documented in Modification 1 above; `PhysioState` generalises the 2009 paper's HR-driven mechanism to also carry circadian, menstrual, and daily-SI factors in a single unified value-object.
+
+---
+
+## Modification 4: GPU-Batched ODE (PyTorch)
+
+**Location**: `simglucose/patient/t1dpatient_torch.py`, `simglucose/envs/batched_env.py`.
+
+**What it does**: The same 16-state ODE for B patients in parallel, integrated with fixed-step RK4, on CPU or CUDA; differentiable w.r.t. insulin input. Optional dependency (`torch` is not in the package requirements).
+
+**Safe because**: No new equations; `tests/test_torch_patient.py` asserts max |ΔBG| < 0.01 mg/dL against the scipy dopri5 reference over 24 h for `adolescent#001`, plus batch-vs-single equality. The test is skipped (visibly) when torch is not installed.
 
 ---
 
@@ -264,93 +188,44 @@ Changing individual parameters without re-fitting the entire system produces unr
 
 ---
 
-## Future Modifications (Planned)
+## Not Implemented (ideas only)
 
-### Circadian Rhythm (Phase 2)
-
-**Scientific basis**: Dawn phenomenon - early morning (4-8 AM) insulin resistance due to cortisol, growth hormone.
-
-**Implementation**: Time-varying modulation of insulin sensitivity:
-```python
-hour = (t / 60) % 24
-if 4 <= hour < 8:
-    circadian_factor = 0.7  # 30% more insulin resistant
-else:
-    circadian_factor = 1.0
-
-SI_total = SI_base * circadian_factor * exercise_factor
-```
-
-**Safe because**: Modulation, not parameter replacement. Clinically observed phenomenon.
-
-### Menstrual Cycle (Phase 3)
-
-**Scientific basis**: Luteal phase (days 14-28) shows 10-30% increased insulin needs.
-
-**Implementation**: Cycle-day dependent modulation similar to circadian.
-
-### Dual-Hormone (Glucagon) Support (Phase 3+)
-
-**Status**: Research-level extension (6+ months)
-
-**Requires**:
-- 3-5 new ODE states (glucagon kinetics)
-- Glucagon-EGP dynamics
-- Insulin-glucagon antagonism
-- New action space
-- Clinical validation
-
-**Not a simple modification** - essentially a new simulator.
+- **Temporary insulin resistance (illness/stress)** — would be one more multiplier on `composite_SI`; no code, no citation yet.
+- **Dual-hormone (glucagon)** — needs 3–5 new ODE states, a new action space and clinical validation; effectively a new simulator. Out of scope.
 
 ---
 
 ## Testing & Validation
 
-All modifications are validated via:
+Fork-side tests (`pytest tests/`):
 
-1. **Unit tests** (`tests/test_ode_integration.py`):
-   - Exercise states integrate correctly
-   - Parameter overrides apply correctly
-   - Steady state is maintained at rest
+- `tests/test_vpatient_params_schema.py` — column set, dtypes, 30 patients (10/10/10), `adult#001` steady-state sentinel.
+- `tests/test_torch_patient.py` — RK4 vs. dopri5 equivalence (see Modification 4).
+- Upstream tests (gym/gymnasium envs, seeds, reset, sim engine golden CSV with `atol=1e-4`, report generation).
 
-2. **Comparison against published figures**:
-   - Breton 2009 Fig 4: Exercise-induced glucose drop
-   - Breton 2009 Fig 5: Post-exercise insulin sensitivity
+Behavioural tests of the exercise and PhysioState paths (glucose drops with exercise, circadian dawn rise, extreme-multiplier stability) live in the consumer repository, which drives the ODE through realistic inputs.
 
-3. **Sanity checks**:
-   - Glucose remains in physiological range (10-700 mg/dL)
-   - Insulin on board is non-negative
-   - ODE solver doesn't fail
+**Not yet tested anywhere**: bit-identity of the `phys=None` path against the pre-PhysioState baseline; equivalence of the legacy-params and `PhysioState` exercise paths under identical inputs (ROADMAP C1).
 
 ---
 
-## How to Verify Modifications
-
-To check if you're using modified vs base simglucose:
+## How to Verify You Are Using This Fork
 
 ```python
-import numpy as np
 from simglucose.patient.t1dpatient import T1DPatient
 
-patient = T1DPatient.withID(1)
-
-# Check state vector length
-print(len(patient.state))
-# Base simglucose: 13
-# This fork: 16 (includes exercise states)
-
-# Check for exercise parameters
-if hasattr(patient._params, 'alpha_GE'):
-    print("Exercise model available")
-else:
-    print("Base model only")
+patient = T1DPatient.withName("adult#001")
+print(len(patient.state))                       # 16 here, 13 upstream
+print(hasattr(patient, "set_basal_rate_multiplier"))  # True here
 ```
 
 ---
 
-
-
 ## Changelog
 
 - **2024-Q4**: Added Breton 2009 exercise model (3 new states)
-- **2025-02-15**: Documented all modifications, added safe parameter overrides
+- **2025-02-15**: Documented all modifications
+- **2026-02-28**: GPU-batched PyTorch backend (PR #3)
+- **2026-03-01**: PhysioState interface (`3229ecd`); hatchling build
+- **2026-06-09**: Exercise HR + time constants read from PhysioState (PR #13)
+- **2026-11-28**: Consolidated `claude/develop` into the master line (accessors, schema test, test fixes); this file re-verified against code
