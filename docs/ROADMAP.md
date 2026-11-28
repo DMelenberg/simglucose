@@ -12,7 +12,7 @@ This is the **simulator-side** roadmap. The companion repo `DMelenberg/aid_simul
 
 ### 1. What happened
 
-`master` and `claude/develop` had both moved the Breton exercise inputs into `PhysioState`, with different field names (master: `heart_rate/resting_hr/max_hr/tau_*`; develop: `exercise_PVO2/exercise_tau_*`). The consumer only builds the master variant, so it was kept; everything else from develop was merged (accessors, schema test, `env.unwrapped` test fixes, sim-engine tolerance, u2ss docs). Also merged: torch `importorskip` (from PR #17) and the matplotlib `plot_date` fix (from PR #14). Tests were then pruned to the simulator-protecting set (21 → 11 test functions; assertion-free upstream smoke tests removed). `MODIFICATIONS.md` was re-verified against code. Target state: `master` is the only branch; superseded branches are kept as `archive/<branch>` tags.
+`master` and `claude/develop` had both moved the Breton exercise inputs into `PhysioState`, with different field names (master: `heart_rate/resting_hr/max_hr/tau_*`; develop: `exercise_PVO2/exercise_tau_*`). The consumer only builds the master variant, so it was kept; everything else from develop was merged (accessors, schema test, `env.unwrapped` test fixes, sim-engine tolerance, u2ss docs). Also merged: torch `importorskip` (from PR #17) and the matplotlib `plot_date` fix (from PR #14). Tests were then pruned to the simulator-protecting set (32 → 17 test functions incl. torch; assertion-free upstream smoke tests removed). `MODIFICATIONS.md` was re-verified against code. Target state: `master` is the only branch; superseded branches are kept as `archive/<branch>` tags.
 
 ### 2. Status of all open IDs (verified against code on 2026-11-28)
 
