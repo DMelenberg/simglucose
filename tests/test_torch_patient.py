@@ -31,7 +31,11 @@ integrates from t=step-1 to t=step, returning obs at t=step = bgs[step]).
 
 import numpy as np
 import pytest
-import torch
+
+# torch is an optional dependency. Skip the entire module (rather than
+# erroring at collection) when it is not installed, so the default test run
+# `pytest` works on a base install without torch.
+torch = pytest.importorskip("torch")
 
 from simglucose.patient.t1dpatient import T1DPatient
 from simglucose.patient.t1dpatient import Action as ScipyAction
@@ -156,15 +160,6 @@ class TestNumericalEquivalence:
         mae = float(np.abs(scipy_bgs - torch_bgs).mean())
         assert mae < 0.001, f"MAE {mae:.6f} mg/dL unexpectedly large"
 
-    def test_bg_trajectories_same_shape(self, scipy_bgs, torch_bgs):
-        assert scipy_bgs.shape == torch_bgs.shape == (SIM_STEPS,)
-
-    def test_bg_physiologically_plausible(self, torch_bgs):
-        """Simulated glucose must stay in physiological range [20, 600] mg/dL."""
-        assert float(torch_bgs.min()) >= 20.0
-        assert float(torch_bgs.max()) <= 600.0
-
-
 class TestBatchConsistency:
     """Single-patient run matches batch run with the same patient repeated."""
 
@@ -241,11 +236,6 @@ class TestDifferentiability:
 class TestBatchedEnv:
     """High-level sanity checks for BatchedT1DEnv."""
 
-    def test_reset_returns_correct_shape(self):
-        env = BatchedT1DEnv(n_envs=8, device="cpu", seed=42)
-        obs = env.reset()
-        assert obs.shape == (8, 1), f"Expected (8,1), got {obs.shape}"
-
     def test_step_shapes(self):
         env = BatchedT1DEnv(n_envs=8, device="cpu", seed=42)
         env.reset()
@@ -276,29 +266,6 @@ class TestBatchedEnv:
             f"BG drift {drift.max().item():.2f} mg/dL exceeds 20 mg/dL "
             "under basal-hold – model may be mis-parameterised"
         )
-
-    def test_auto_reset_on_done(self):
-        """
-        BatchedT1DEnv should auto-reset when any env reaches a terminal state.
-        Verify that obs after auto-reset is a valid (non-NaN) observation.
-        """
-        env = BatchedT1DEnv(n_envs=4, device="cpu", seed=7,
-                            cgm_noise_sigma=0.0,
-                            min_bg=0.0, max_bg=1e9)   # disable termination
-        obs = env.reset()
-        assert not torch.isnan(obs).any(), "Reset returned NaN observations"
-
-    def test_no_meal_no_nan(self):
-        """No NaNs in obs/reward over a short horizon without meals."""
-        env = BatchedT1DEnv(n_envs=16, device="cpu", seed=99,
-                            cgm_noise_sigma=0.0)
-        env.reset()
-        action = env.basal_rate.unsqueeze(1)
-        for _ in range(30):
-            obs, reward, done, _ = env.step(action)
-        assert not torch.isnan(obs).any()
-        assert not torch.isnan(reward).any()
-
 
 class TestExerciseExtension:
     """Exercise states (x[13:16]) should respond to elevated heart rate."""

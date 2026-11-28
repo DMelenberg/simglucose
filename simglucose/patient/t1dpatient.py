@@ -74,6 +74,25 @@ class T1DPatient(Patient):
     def sample_time(self):
         return self.SAMPLE_TIME
 
+    @property
+    def body_weight(self) -> float:
+        """Patient body weight in kg (calibrated UVA/Padova parameter)."""
+        return float(self._params.BW)
+
+    @property
+    def glucose_volume(self) -> float:
+        """Glucose distribution volume in dL/kg (calibrated UVA/Padova parameter)."""
+        return float(self._params.Vg)
+
+    @property
+    def insulin_volume(self) -> float:
+        """Insulin distribution volume in L/kg (calibrated UVA/Padova parameter)."""
+        return float(self._params.Vi)
+
+    def set_basal_rate_multiplier(self, factor: float) -> None:
+        """Scale u2ss (steady-state basal infusion rate) by factor. Call before simulation starts."""
+        self._params.u2ss = self._params.u2ss * factor
+
     def step(self, action, phys=None):
         """
         Advance the ODE by one sample_time step.

@@ -6,6 +6,8 @@
 
 A Type-1 Diabetes simulator implemented in Python for Reinforcement Learning purpose
 
+> **This is the DMelenberg fork** of [jxx123/simglucose](https://github.com/jxx123/simglucose), used as the simulator backend (git submodule) of [AID_Simulation_Suite](https://github.com/DMelenberg/AID_Simulation_Suite). It adds the Breton 2009 exercise states (16-state ODE), a `PhysioState` interface for multiplicative physiological modulators, a GPU-batched PyTorch backend and a few public accessors. Every deviation from upstream, with citations, is listed in [MODIFICATIONS.md](MODIFICATIONS.md). Agent/contributor rules: [CLAUDE.md](CLAUDE.md); open items: [docs/ROADMAP.md](docs/ROADMAP.md).
+
 This simulator is a python implementation of the FDA-approved [UVa/Padova Simulator (2008 version)](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4454102/) for research purpose only. The simulator includes 30 virtual patients, 10 adolescents, 10 adults, 10 children. There is [documentation of the virtual patient's parameters](https://github.com/jxx123/simglucose/blob/master/definitions_of_vpatient_parameters.md).
 
 **HOW TO CITE**: Jinyu Xie. Simglucose v0.2.1 (2018) \[Online\]. Available: https://github.com/jxx123/simglucose. Accessed on: Month-Date-Year.
@@ -414,7 +416,7 @@ Shoot me any bugs, enhancements or even discussion by [creating issues](https://
 Added a PyTorch-based simulation backend that runs B patients in parallel on CPU or CUDA, designed for RL training loops that need throughput.
 
 **New files:**
-- `simglucose/patient/t1dpatient_torch.py` — batched T1D patient model using PyTorch tensors. Same ODE equations as the reference implementation, integrated with fixed-step RK4 (validated against scipy dopri5: max error < 0.01 mg/dL over 24h). End-to-end differentiable w.r.t. insulin inputs.
+- `simglucose/patient/t1dpatient_torch.py` — batched T1D patient model using PyTorch tensors. Same ODE equations as the reference implementation, integrated with fixed-step RK4 (`tests/test_torch_patient.py` asserts max error < 0.01 mg/dL vs. scipy dopri5 over 24 h). End-to-end differentiable w.r.t. insulin inputs.
 - `simglucose/envs/batched_env.py` — `BatchedT1DEnv`, a Gymnasium-compatible vectorized env. Rewards, observations, and resets are all tensor-native — no NumPy round-trips.
 
 **Usage:**
@@ -429,7 +431,7 @@ obs, reward, done, info = env.step(action)  # all torch.Tensor
 
 **Why:** eliminates the Python-level patient loop, keeps gradients intact for differentiable control, and lets you scale batch size to GPU memory. float32 mode gives ~2x speedup over float64 with negligible accuracy loss.
 
-Requires `torch` (not added to `setup.py` — install separately to keep the base package lightweight).
+Requires `torch`, which is not a package dependency — install it separately to keep the base package lightweight. Without torch, `tests/test_torch_patient.py` is skipped.
 
 ---
 
