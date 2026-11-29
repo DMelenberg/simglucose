@@ -70,7 +70,7 @@ Vmt = Vm0 + Vmx * x[6] * SI_exercise_factor  # Insulin-dependent uptake
 
 The 62 calibrated parameters are not touched. Exercise inputs reach the ODE in one of two ways:
 
-- **`PhysioState` (preferred, used by AID_Simulation_Suite)** — `phys.heart_rate`, `phys.resting_hr`, `phys.max_hr` (PVO2 is derived from these inside `model()`), `phys.tau_GE`, `phys.tau_SI_on`, `phys.tau_SI_off`, and the precomputed multipliers `phys.exercise_GE = 1 + alpha_GE·Y`, `phys.exercise_SI = 1 + alpha_SI·W`. See Modification 4.
+- **`PhysioState` (preferred, used by AID_Simulation_Suite)** — `phys.heart_rate`, `phys.resting_hr`, `phys.max_hr` (PVO2 is derived from these inside `model()`), `phys.tau_GE`, `phys.tau_SI_on`, `phys.tau_SI_off`, and the precomputed multipliers `phys.exercise_GE = 1 + alpha_GE·Y`, `phys.exercise_SI = 1 + alpha_SI·W`. See Modification 3.
 - **Legacy (`phys=None`)** — attributes read with `getattr` from the patient params: `alpha_GE`, `alpha_SI`, `tau_GE_on`, `tau_SI_on`, `tau_SI_off`, `resting_heart_rate`, `max_heart_rate`, `current_heart_rate`. Without them the exercise states stay at zero. Kept only for backward compatibility.
 
 Defaults: `alpha_GE = 0.80`, `alpha_SI = 1.20`, `tau_GE = tau_SI_on = 15 min`, `tau_SI_off = 120 min`, HR 70 / 70 / 185 bpm.
@@ -160,7 +160,7 @@ The ODE also exposes two computed properties that aggregate the above fields: `c
 
 **What it does**: The same 16-state ODE for B patients in parallel, integrated with fixed-step RK4, on CPU or CUDA; differentiable w.r.t. insulin input. Optional dependency (`torch` is not in the package requirements).
 
-**Safe because**: No new equations; `tests/test_torch_patient.py` asserts max |ΔBG| < 0.01 mg/dL against the scipy dopri5 reference over 24 h for `adolescent#001`, plus batch-vs-single equality. The test is skipped (visibly) when torch is not installed.
+**Safe because**: No new equations; `tests/test_torch_patient.py` asserts max |ΔBG| < 0.01 mg/dL against the scipy dopri5 reference over 24 h for `adolescent#001`, the same bound over 6 h with a 30-min exercise bout (`TestExerciseEquivalence`), plus batch-vs-single equality. The torch exercise defaults (`_EXERCISE_DEFAULTS`) equal the defaults in Modification 1 (until 2026-11 `alpha_GE`/`alpha_SI` were 0.01 there, i.e. ~100× weaker than documented, for direct users of `BatchedT1DEnv`). The test is skipped (visibly) when torch is not installed.
 
 ---
 
@@ -206,7 +206,7 @@ Fork-side tests (`pytest tests/`):
 
 Behavioural tests of the exercise and PhysioState paths (glucose drops with exercise, circadian dawn rise, extreme-multiplier stability) live in the consumer repository, which drives the ODE through realistic inputs.
 
-**Not yet tested anywhere**: equivalence of the legacy-params and `PhysioState` exercise paths under identical inputs (ROADMAP C1); equivalence of the torch and scipy backends *with exercise* (the equivalence test runs at resting heart rate).
+**Not yet tested anywhere**: equivalence of the legacy-params and `PhysioState` exercise paths under identical inputs (ROADMAP C1).
 
 ---
 
