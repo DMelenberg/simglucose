@@ -26,8 +26,9 @@ changed in this session.
 
 | ID | Topic | Status |
 |----|-------|--------|
-| C4 | Implement Dalla Man 2009 Model C faithfully (numpy + torch, behavioural tests vs. the paper's simulated protocols) | **Open, owner-approved 2026-12-11.** Next step. |
-| C5 | Exercise SI term scales only `X`: zero effect at basal insulin, inverted sign below basal | **Open.** Resolved by C4. Same pattern applies to `composite_SI` (circadian/menstrual/daily) — needs a separate owner decision. |
+| C4 | Implement Dalla Man 2009 Model C faithfully (numpy + torch, behavioural tests vs. the paper's simulated protocols) | **Blocked.** Implemented and tested against the PDF, but the printed Table 1 reproduces the paper's own AUCs only to within ~1/14 (see MODIFICATIONS.md Mod. 1); Breton 2008 gives no consistent substitute. Needs the authors' parameters or an owner decision to calibrate. Unmerged code: project files `exercise-model-c/`. |
+| C5 | Exercise SI term scales only `X`: zero effect at basal insulin, inverted sign below basal | **Closed 2026-12-11** for exercise: extra uptake now `Vmx·alpha_SI·W·(X+Ib)`, `alpha_SI` re-scaled to 5.0 (calibrated to Fig. 7 nadirs, not published), `tests/test_exercise_behaviour.py`. **Open:** `composite_SI` (circadian/menstrual/daily) still acts on `X` only — owner decision. Consumer must rescale its `alpha_SI` (new C6). |
+| C6 | AID `ExerciseConfig.alpha_SI` (default 1.20, bounds 0.8-2.0) assumes the old meaning | **Open.** Needs a paired consumer PR after this lands on master. |
 | M3 | Breton validation envelope | **Reopened.** The documented envelope was not supported by the source; corrected text in Modification 1. |
 
 ### 3. Socratic questions

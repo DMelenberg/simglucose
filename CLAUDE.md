@@ -10,7 +10,7 @@ A **fork** of [`jxx123/simglucose`](https://github.com/jxx123/simglucose) (MIT).
 
 This repo provides:
 - The FDA-accepted UVA/Padova 2008 ODE (13 base states, 30 virtual patients).
-- A heuristic exercise extension (3 added states: Y, Z, W), labelled "Breton 2009" but not matching that paper (audit 2026-12-11, `MODIFICATIONS.md` Modification 1; faithful version = ROADMAP C4).
+- A heuristic exercise extension (3 added states: Y, Z, W), labelled "Breton 2009" but not matching that paper (audit 2026-12-11, `MODIFICATIONS.md` Modification 1). SI sign fix applied (C5); a literal Model C is blocked (C4).
 - A `PhysioState` interface for time-varying multiplicative modulation (circadian, menstrual, daily SI drift, exercise).
 - A PyTorch-batched ODE (`t1dpatient_torch.py`) for GPU-accelerated RL training.
 

@@ -23,7 +23,12 @@ This document tracks all modifications made to the base UVA/Padova Type 1 Diabet
 > Dalla Man, Breton & Cobelli (2009) Model C and from Breton (2008). The parameter values
 > (`alpha_GE`, `alpha_SI`, the three time constants) come from neither paper and have no
 > clinical validation. See "Deviations from the source" below. A faithful implementation of
-> Dalla Man 2009 Model C is tracked as ROADMAP item C4.
+> Dalla Man 2009 Model C is tracked as ROADMAP item C4 (blocked: the paper's printed Table 1
+> does not reproduce its own reported results, see ROADMAP 2026-12-11).
+>
+> **Fix applied 2026-12-11 (C5):** the insulin-sensitivity effect now acts on the absolute
+> insulin action, `Vmx·alpha_SI·W·(X + Ib)`, as in Dalla Man 2009 eq. 6, instead of
+> `Vmx·alpha_SI·W·X`. `alpha_SI` was re-scaled accordingly (default 5.0, see below).
 
 ### Extension Summary
 Added 3 new ODE states (total: 16 states) to model exercise effects on glucose-insulin dynamics.
@@ -50,11 +55,22 @@ or a VO2 fraction; both use `HR - HRb` in bpm.
 ### Modified ODE Terms (as implemented)
 
 ```python
-Uiit = Fsnc * (1.0 + alpha_GE * Y)            # insulin-independent uptake
-Vmt  = Vm0 + Vmx * x[6] * (1.0 + alpha_SI * W) # insulin-dependent uptake
+Uiit = Fsnc * (1.0 + alpha_GE * Y)                                   # insulin-independent uptake
+Vmt  = Vm0 + Vmx * X * SI_other + Vmx * alpha_SI * W * (X + Ib)      # insulin-dependent uptake
 ```
-Defaults `alpha_GE = 0.80`, `alpha_SI = 1.20`. These values and the previously documented
-"validated ranges" 0.66-0.97 / 0.81-1.55 do not appear in either source.
+`X = x[6]`; `SI_other` = circadian · menstrual · daily multipliers (unchanged, still act on `X`).
+Before the fix the last term was `Vmx * X * alpha_SI * W`.
+
+Defaults `alpha_GE = 0.80` (heuristic) and `alpha_SI = 5.0` (torch backend; the `PhysioState`
+consumer supplies its own). **`alpha_SI = 5.0` is not a published value.** It was chosen so
+that, fasting, 30 min at HR = 2·HRb lowers plasma glucose by about 28 mg/dl and 15 min at
+1.5·HRb by about 9 mg/dl (30-patient population, torch backend), matching the nadirs read off
+Fig. 7 (top) of Dalla Man 2009 (about 28 and 6 mg/dl). The area under the curve stays 2.5-3x
+below the paper's because this heuristic's after-effect (`tau_SI_off` = 120 min) is shorter
+than the paper's (`T_ex` = 600 min). The earlier values (`alpha_SI = 1.20`, and the
+"validated ranges" 0.66-0.97 / 0.81-1.55) do not appear in either source. Consumers that pass
+their own `alpha_SI` through `PhysioState` must rescale it: the old default of 1.2 now gives
+roughly a quarter of the calibrated effect.
 
 ### Deviations from the source (Dalla Man 2009, Model C)
 
@@ -65,19 +81,30 @@ Defaults `alpha_GE = 0.80`, `alpha_SI = 1.20`. These values and the previously d
 | Z | `dZ/dt = -(f(Y)/T_in + 1/T_ex) Z + f(Y)`, Hill switch f (a = 0.1, n = 4), T_in = 1 min, T_ex = 600 min | linear lag on PVO2, 15 min |
 | W | integral of `HR - HRb` (bpm·min), reset after 3·T_ex | second lag on Z, 120 min |
 | Effect of Y | `Vm0 (1 + beta Y)` inside the saturating U_id term, beta = 0.01 /bpm | `Fsnc (1 + alpha_GE Y)`, constant, independent of glucose |
-| Effect of Z | `Vmx (1 + alpha Z)(X + Ib) - Vmx Ib` | `Vmx X (1 + alpha_SI W)` |
+| Effect of Z | `Vmx (1 + alpha Z)(X + Ib) - Vmx Ib` | `Vmx X + Vmx alpha_SI W (X + Ib)` (since 2026-12-11; before: `Vmx X (1 + alpha_SI W)`) |
 | Km | `Km [1 - gamma Z W (X + Ib)]`, gamma = 1e-7 | unchanged |
 
-Equations were reconstructed from the PMC HTML rendering; the exact bracketing in f(Y)
-and the value of alpha (rendered as "3 × 10⁻⁴") should be confirmed against the PDF.
+Equations and Table 1 were checked against the paper PDF (2026-12-11). Note: the paper
+gives HRb = 70 bpm in the text but draws 60 bpm in Fig. 3 (90 / 120 bpm for 1.5x / 2x HRb).
+A literal implementation of Model C with the printed Table 1 (alpha = 3e-4, beta = 0.01,
+gamma = 1e-7, a = 0.1, n = 4, T_HR = 5, T_in = 1, T_ex = 600 min) gives, for 30 patients
+over 1500 min, exercise-only glucose-suppression AUCs of 719 / 1404 / 1397 / 2730 mg/dl·min
+(mild15 / mild30 / mod15 / mod30) against the paper's 10,428 / 20,050 / 19,937 / 36,299,
+i.e. about 14x too small, and no simple decade shift of alpha or gamma fits all four.
+Breton 2008 (PMC2769710) uses a minimal-model structure (alpha = 0.974, beta = 3.39e-4)
+that does not transfer to UVA/Padova: alpha = 0.974 in Model C overshoots (~50 mg/dl drop,
+no intensity dependence). Scripts and the unmerged literal implementation:
+`/mnt/project-files/exercise-model-c/` of the Glucose Technologies project.
 
-**Consequence (critical for RL transfer).** Because the implemented SI effect multiplies
-only `X` (the deviation of remote insulin action from basal), exercise has no
-insulin-sensitivity effect at exactly basal insulin, and the sign inverts when insulin is
-below basal (`X < 0`): exercise then *raises* glucose. In the source the term
-`alpha Z Vmx (X + Ib)` is non-negative for any physiological insulin level. The
-insulin-independent term also keeps removing glucose at a fixed rate in hypoglycaemia,
-whereas the source term scales with `Gt / (Km + Gt)`.
+**Consequence (critical for RL transfer; fixed 2026-12-11, ROADMAP C5).** Until the fix the
+implemented SI effect multiplied only `X` (the deviation of remote insulin action from
+basal): exercise had no insulin-sensitivity effect at exactly basal insulin, and the sign
+inverted when insulin was below basal (`X < 0`): exercise then *raised* glucose. In the
+source the term `alpha Z Vmx (X + Ib)` is non-negative for any physiological insulin level.
+Tests: `tests/test_exercise_behaviour.py` (fails on the old code, passes now).
+**Still open:** the insulin-independent term keeps removing glucose at a fixed rate in
+hypoglycaemia, whereas the source term scales with `Gt / (Km + Gt)`; and circadian /
+menstrual / daily multipliers still act on `X` only (separate owner decision).
 
 ### Exercise Inputs
 
