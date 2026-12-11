@@ -8,7 +8,37 @@ This is the **simulator-side** roadmap. The companion repo `DMelenberg/aid_simul
 
 ---
 
-## Session 2026-11-28 — Consolidation of master + claude/develop (authoritative)
+## Session 2026-12-11 — Exercise model audit against the cited source (authoritative)
+
+### 1. Finding
+
+The exercise extension (Modification 1) was compared line by line with Dalla Man, Breton &
+Cobelli 2009 (DOI 10.1177/193229680900300107, PMC2769836) and Breton 2008
+(DOI 10.1177/193229680800200127, PMC2769710). **It matches neither.** Input (HR-reserve
+fraction instead of `HR - HRb` in bpm), state equations (linear lags instead of the Hill
+switch for Z and the HR integral for W), target terms (`Fsnc` instead of `Vm0`, `Vmx·X`
+instead of `Vmx·(X + Ib)`, no `Km` term), parameter values and units all differ. The
+documented "validated ranges" and "clinical validation scope" are not in either source.
+`MODIFICATIONS.md` Modification 1 now states this and lists every deviation. No code
+changed in this session.
+
+### 2. New / updated IDs
+
+| ID | Topic | Status |
+|----|-------|--------|
+| C4 | Implement Dalla Man 2009 Model C faithfully (numpy + torch, behavioural tests vs. the paper's simulated protocols) | **Open, owner-approved 2026-12-11.** Next step. |
+| C5 | Exercise SI term scales only `X`: zero effect at basal insulin, inverted sign below basal | **Open.** Resolved by C4. Same pattern applies to `composite_SI` (circadian/menstrual/daily) — needs a separate owner decision. |
+| M3 | Breton validation envelope | **Reopened.** The documented envelope was not supported by the source; corrected text in Modification 1. |
+
+### 3. Socratic questions
+
+- **CRITICAL (C5):** Should *any* SI multiplier act on `Vmx·X` (deviation) rather than on the absolute insulin action `Vmx·(X + Ib)`? As implemented, lowering basal turns every SI increase into a glucose rise.
+- **MAJOR:** The paper's parameters are in-silico assumptions, not fitted to data. Is Model C still the right target, or should a data-fitted model (e.g. later UVA/Padova exercise work) be preferred? Owner chose Model C on 2026-12-11.
+- **MINOR:** Model C needs `HRb` only; `max_hr` becomes unused in the ODE. Keep it in `PhysioState` for the consumer's HR generator?
+
+---
+
+## Session 2026-11-28 — Consolidation of master + claude/develop
 
 ### 1. What happened
 

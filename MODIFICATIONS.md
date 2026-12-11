@@ -16,55 +16,68 @@ This document tracks all modifications made to the base UVA/Padova Type 1 Diabet
 
 ---
 
-## Modification 1: Exercise Model (Breton 2009)
+## Modification 1: Exercise Model (heuristic, inspired by Breton 2008 / Dalla Man 2009)
+
+> **Audit 2026-12-11: this model is NOT the model of the cited paper.** The equations below
+> are a simplified heuristic. Its structure, inputs, parameter values and units differ from
+> Dalla Man, Breton & Cobelli (2009) Model C and from Breton (2008). The parameter values
+> (`alpha_GE`, `alpha_SI`, the three time constants) come from neither paper and have no
+> clinical validation. See "Deviations from the source" below. A faithful implementation of
+> Dalla Man 2009 Model C is tracked as ROADMAP item C4.
 
 ### Extension Summary
 Added 3 new ODE states (total: 16 states) to model exercise effects on glucose-insulin dynamics.
 
-### Scientific Basis
-Dalla Man C, Breton MD, Cobelli C (2009). "Physical Activity into the Meal Glucose-Insulin Model of Type 1 Diabetes: In Silico Studies." *J Diabetes Sci Technol* 3(1):56-67. DOI: [10.1177/193229680900300107](https://doi.org/10.1177/193229680900300107)
+### Sources the heuristic is loosely based on
+- Dalla Man C, Breton MD, Cobelli C (2009). "Physical Activity into the Meal Glucose-Insulin Model of Type 1 Diabetes: In Silico Studies." *J Diabetes Sci Technol* 3(1):56-67. DOI: [10.1177/193229680900300107](https://doi.org/10.1177/193229680900300107), PMC2769836.
+- Breton MD (2008). "Physical Activity — The Major Unaccounted Impediment to Closed Loop Control." *J Diabetes Sci Technol* 2(1):169-174. DOI: [10.1177/193229680800200127](https://doi.org/10.1177/193229680800200127), PMC2769710.
 
-### New State Variables
+### State Variables (as implemented)
 
-**x[13]: Y(t)** - Glucose effectiveness modulation
-- Equation: `dY/dt = (PVO2 - Y) / tau_GE_on`
-- Effect: Increases non-insulin-dependent glucose uptake during exercise
-- Time constant: `tau_GE_on` ≈ 15 min (rapid on/off)
+**x[13]: Y(t)** - `dY/dt = (PVO2 - Y) / tau_GE_on`, `tau_GE_on` = 15 min, dimensionless.
 
-**x[14]: Z(t)** - Insulin sensitivity rapid component
-- Equation: `dZ/dt = (PVO2 - Z) / tau_SI_on`
-- Effect: Rapid increase in insulin action during exercise
-- Time constant: `tau_SI_on` ≈ 15 min (rapid on)
+**x[14]: Z(t)** - `dZ/dt = (PVO2 - Z) / tau_SI_on`, `tau_SI_on` = 15 min, dimensionless.
 
-**x[15]: W(t)** - Insulin sensitivity slow component
-- Equation: `dW/dt = (Z - W) / tau_SI_off`
-- Effect: Post-exercise insulin sensitivity persistence (2-48 hours)
-- Time constant: `tau_SI_off` ≈ 120 min (slow off)
+**x[15]: W(t)** - `dW/dt = (Z - W) / tau_SI_off`, `tau_SI_off` = 120 min, dimensionless.
+With 120 min the post-exercise effect has decayed after roughly 6-8 h.
 
-### Driving Input
+### Driving Input (as implemented)
 
-**PVO2** - Normalized exercise intensity (0-1)
-- Computed from heart rate reserve: `PVO2 = (HR - HRrest) / (HRmax - HRrest)`
-- Approximates fraction of VO2max based on heart rate
-- Physiological range: 0 (rest) to 1.0 (maximal exertion)
+**PVO2** = `(HR - HRrest) / (HRmax - HRrest)`, heart-rate-reserve fraction 0..1
+(numpy path: lower bound only; torch path: clamped to [0, 1]). Neither source uses HRmax
+or a VO2 fraction; both use `HR - HRb` in bpm.
 
-### Modified ODE Terms
+### Modified ODE Terms (as implemented)
 
-**Glucose effectiveness** (`t1dpatient.py`, `model()`):
 ```python
-GE_exercise_factor = 1.0 + alpha_GE * Y
-Uiit = Fsnc * GE_exercise_factor  # Non-insulin glucose uptake
+Uiit = Fsnc * (1.0 + alpha_GE * Y)            # insulin-independent uptake
+Vmt  = Vm0 + Vmx * x[6] * (1.0 + alpha_SI * W) # insulin-dependent uptake
 ```
-- `alpha_GE` ≈ 0.80 (80% increase during moderate exercise)
-- Validated range: 0.66-0.97 (Breton 2009)
+Defaults `alpha_GE = 0.80`, `alpha_SI = 1.20`. These values and the previously documented
+"validated ranges" 0.66-0.97 / 0.81-1.55 do not appear in either source.
 
-**Insulin sensitivity** (`t1dpatient.py`, `model()`):
-```python
-SI_exercise_factor = 1.0 + alpha_SI * W
-Vmt = Vm0 + Vmx * x[6] * SI_exercise_factor  # Insulin-dependent uptake
-```
-- `alpha_SI` ≈ 1.20 (120% increase during/after exercise)
-- Validated range: 0.81-1.55 (Breton 2009)
+### Deviations from the source (Dalla Man 2009, Model C)
+
+| Element | Source | Implemented |
+|---|---|---|
+| Input | `HR - HRb` in bpm, HRb = 70 | PVO2, HR-reserve fraction, needs HRmax |
+| Y | `dY/dt = -(1/T_HR)(Y - (HR - HRb))`, T_HR = 5 min, bpm | linear lag on PVO2, 15 min |
+| Z | `dZ/dt = -(f(Y)/T_in + 1/T_ex) Z + f(Y)`, Hill switch f (a = 0.1, n = 4), T_in = 1 min, T_ex = 600 min | linear lag on PVO2, 15 min |
+| W | integral of `HR - HRb` (bpm·min), reset after 3·T_ex | second lag on Z, 120 min |
+| Effect of Y | `Vm0 (1 + beta Y)` inside the saturating U_id term, beta = 0.01 /bpm | `Fsnc (1 + alpha_GE Y)`, constant, independent of glucose |
+| Effect of Z | `Vmx (1 + alpha Z)(X + Ib) - Vmx Ib` | `Vmx X (1 + alpha_SI W)` |
+| Km | `Km [1 - gamma Z W (X + Ib)]`, gamma = 1e-7 | unchanged |
+
+Equations were reconstructed from the PMC HTML rendering; the exact bracketing in f(Y)
+and the value of alpha (rendered as "3 × 10⁻⁴") should be confirmed against the PDF.
+
+**Consequence (critical for RL transfer).** Because the implemented SI effect multiplies
+only `X` (the deviation of remote insulin action from basal), exercise has no
+insulin-sensitivity effect at exactly basal insulin, and the sign inverts when insulin is
+below basal (`X < 0`): exercise then *raises* glucose. In the source the term
+`alpha Z Vmx (X + Ib)` is non-negative for any physiological insulin level. The
+insulin-independent term also keeps removing glucose at a fixed rate in hypoglycaemia,
+whereas the source term scales with `Gt / (Km + Gt)`.
 
 ### Exercise Inputs
 
@@ -77,21 +90,23 @@ Defaults: `alpha_GE = 0.80`, `alpha_SI = 1.20`, `tau_GE = tau_SI_on = 15 min`, `
 
 ### Validation
 
-**Clinical validation scope** (from Breton 2009 paper):
-- Moderate-intensity aerobic exercise (50-70% VO2max)
-- Duration: 15-30 minutes
-- Timing: Postprandial (2-3 hours after meals)
+**None for the implemented model.** What the sources actually cover:
+- Dalla Man 2009 is an in-silico study only; the authors state that "the current lack of
+  experimental data precludes the possibility to definitively assess model validity".
+  Simulated: clamp, exercise alone, and exercise 3 h after an 85 g CHO meal; 15 or 30 min
+  at HR = 1.5·HRb (mild) or 2·HRb (moderate).
+- Breton 2008 fitted its minimal-model extension to 21 people with T1D during a
+  euglycaemic hyperinsulinaemic clamp with one 15-min bout at 50 % VO2max.
 
-**Not validated for**:
-- High-intensity interval training (HIIT)
-- Resistance training (anaerobic)
-- Prolonged exercise (>60 min)
-- Fasted exercise (may trigger counter-regulatory hormones not modeled)
+The earlier claim "clinical validation scope: 50-70 % VO2max, 15-30 min, postprandial" was
+not supported by either source and has been removed. Outside 15-30 min of mild-to-moderate
+aerobic exercise there is not even in-silico support (HIIT, resistance, prolonged or fasted
+exercise).
 
 ### Files Modified
 
 - `simglucose/patient/t1dpatient.py`: state vector padded from 13 to 16 in `reset()`; exercise terms in `model()` (glucose effectiveness, insulin-dependent uptake, `dxdt[13..15]`).
-- `simglucose/patient/t1dpatient_torch.py`: the same equations in the batched RK4 backend (Modification 5).
+- `simglucose/patient/t1dpatient_torch.py`: the same equations in the batched RK4 backend (Modification 4).
 
 ### Impact on Base Model
 
@@ -128,9 +143,9 @@ Initial-glucose overrides and CGM sensor noise are implemented in the consumer (
 - `menstrual_SI` (dimensionless): Insulin sensitivity multiplier for the menstrual cycle phase; less than 1.0 during the luteal phase (progesterone-driven insulin resistance) and greater than 1.0 during the follicular phase.
 - `menstrual_kabs` (dimensionless): Gastric absorption rate multiplier for luteal-phase progesterone-driven gastric emptying slowdown; less than 1.0 during the luteal phase, 1.0 elsewhere.
 - `daily_SI` (dimensionless): Day-to-day insulin sensitivity drift multiplier drawn from a LogNormal distribution around 1.0; captures inter-day variability in insulin requirements.
-- `exercise_GE` (dimensionless): Glucose effectiveness multiplier during exercise, computed from the Breton 2009 Y state variable (non-insulin-dependent glucose uptake increase).
-- `exercise_SI` (dimensionless): Exercise-driven insulin sensitivity multiplier computed from the Breton 2009 W state variable (post-exercise insulin sensitivity persistence).
-- `heart_rate`, `resting_hr`, `max_hr` (bpm): Heart-rate triple from which the ODE computes the Breton 2009 exercise intensity `PVO2 = clip((heart_rate - resting_hr) / (max_hr - resting_hr), 0, 1)`. Defaults 70 / 70 / 185 (PVO2 = 0, exercise states inert).
+- `exercise_GE` (dimensionless): Glucose effectiveness multiplier during exercise, computed from the heuristic (Modification 1) Y state variable (non-insulin-dependent glucose uptake increase).
+- `exercise_SI` (dimensionless): Exercise-driven insulin sensitivity multiplier computed from the heuristic (Modification 1) W state variable (post-exercise insulin sensitivity persistence).
+- `heart_rate`, `resting_hr`, `max_hr` (bpm): Heart-rate triple from which the ODE computes the heuristic (Modification 1) exercise intensity `PVO2 = clip((heart_rate - resting_hr) / (max_hr - resting_hr), 0, 1)`. Defaults 70 / 70 / 185 (PVO2 = 0, exercise states inert).
 - `tau_GE` (minutes): Time constant of the Y state (glucose-effectiveness response to PVO2). Default 15.
 - `tau_SI_on` (minutes): Time constant of the Z state (rapid insulin-sensitivity activation). Default 15.
 - `tau_SI_off` (minutes): Time constant of the W state (slow post-exercise insulin-sensitivity decay). Default 120.
@@ -144,13 +159,13 @@ The ODE also exposes two computed properties that aggregate the above fields: `c
 - **Circadian / dawn SI reduction**: Carroll MF, Schade DS (2005). "The dawn phenomenon revisited: implications for diabetes therapy." *Endocr Pract* 11(1):55-64. DOI: [10.4158/EP.11.1.55](https://doi.org/10.4158/EP.11.1.55)
 - **Menstrual-cycle SI swing**: Brown SA, et al. (2015). "Fluctuations of hyperglycemia and insulin sensitivity are linked to menstrual cycle phases in women with T1D." *J Diabetes Sci Technol* 9(6):1192-1199. DOI: [10.1177/1932296815608400](https://doi.org/10.1177/1932296815608400)
 - **Day-to-day SI drift (LogNormal model)**: Kovatchev BP, Breton M, Dalla Man C, Cobelli C (2009). "In silico preclinical trials: a proof of concept in closed-loop control of type 1 diabetes." *J Diabetes Sci Technol* 3(1):44-55. DOI: [10.1177/193229680900300106](https://doi.org/10.1177/193229680900300106)
-- **Exercise dynamics (PVO2 + Y/Z/W ODE extension)**: See Modification 1 above (Dalla Man C, Breton MD, Cobelli C (2009). DOI: [10.1177/193229680900300107](https://doi.org/10.1177/193229680900300107)).
+- **Exercise dynamics (PVO2 + Y/Z/W ODE extension)**: heuristic, not the cited model; see Modification 1 above.
 
 **Safe because**: When `phys=None`, the ODE is byte-for-byte equivalent to the pre-PhysioState UVA/Padova baseline — no code path inside `model()` changes when `phys` is absent. Numerical stability at extreme multipliers is covered on the consumer side by `tests/test_joint_physio_sanity.py` (all 16 extreme corners give a finite, positive `composite_SI` < 100; a 24 h episode with every multiplier pinned to an extreme and PVO2 = 1 stays NaN-free and in bounds). The 62 calibrated parameters in `params/vpatient_params.csv` are preserved unchanged. The PhysioState pattern is the only scientifically valid extension mechanism: it adds time-varying gains on existing ODE terms without altering any calibrated constant.
 
 **Use case**: On the AID side, `src/glucose_rl/physio_modulations.py` builds a `PhysioState` instance at each one-minute ODE inner step using the current simulation clock, menstrual-cycle day, per-day SI multiplier, and heart-rate sensor reading. `src/glucose_rl/env.py` calls `compute_phys_state()` once per ODE inner step and passes the result to `T1DPatient.step()`, which forwards it to `model()`. `BatchedBloodGlucoseEnv` performs the equivalent GPU-side computation, constructing exercise and heart-rate modulation tensors and passing them through the PyTorch RK4 ODE solver in `simglucose/patient/t1dpatient_torch.py`.
 
-**Related**: The exercise fields in `PhysioState` (`heart_rate`, `resting_hr`, `max_hr`, `tau_GE`, `tau_SI_on`, `tau_SI_off`, `exercise_GE`, `exercise_SI`) feed the Breton 2009 exercise extension documented in Modification 1 above; `PhysioState` generalises the 2009 paper's HR-driven mechanism to also carry circadian, menstrual, and daily-SI factors in a single unified value-object.
+**Related**: The exercise fields in `PhysioState` (`heart_rate`, `resting_hr`, `max_hr`, `tau_GE`, `tau_SI_on`, `tau_SI_off`, `exercise_GE`, `exercise_SI`) feed the heuristic exercise extension documented in Modification 1 above (not the Breton 2009 model, see the audit note there); `PhysioState` generalises the HR-driven mechanism to also carry circadian, menstrual, and daily-SI factors in a single unified value-object.
 
 ---
 
@@ -224,7 +239,7 @@ print(hasattr(patient, "set_basal_rate_multiplier"))  # True here
 
 ## Changelog
 
-- **2024-Q4**: Added Breton 2009 exercise model (3 new states)
+- **2024-Q4**: Added exercise model (3 new states), labelled "Breton 2009"; 2026-12-11 audit: heuristic, not the cited model
 - **2025-02-15**: Documented all modifications
 - **2026-02-28**: GPU-batched PyTorch backend (PR #3)
 - **2026-03-01**: PhysioState interface (`3229ecd`); hatchling build
