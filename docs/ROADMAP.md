@@ -8,6 +8,27 @@ This is the **simulator-side** roadmap. The companion repo `DMelenberg/aid_simul
 
 ---
 
+## Session 2026-12-11 — Validation plan, simulator side (proposal, nothing implemented)
+
+Full plan (V1–V20, levels A code / B physiology / C RL env): <https://claude.ai/artifact/TmeTbVtxbfxtWYxS4X9tKa>. Consumer-side steps are in the AID ROADMAP (same date).
+
+**Finding.** Tests prove regression and direction. They do not prove physiology. The error class behind the exercise sign bug (a modulator acting on `Vmx·X`, zero at basal insulin) is not covered by any test.
+
+### Steps (fork side; measurements only unless stated)
+
+| ID | Step | Gate |
+|----|------|------|
+| sim-R2 | Modulator sweep V9 (SI factor 0.5–2 vs insulin level 0–2× basal, steady-state BG) and open-loop run V11 (fixed basal; dawn, menstrual, drift one at a time; insulin-demand curve). Criterion: monotone, correct sign, effect at basal ≠ 0 | none (measurement) |
+| sim-R3 | Steady-state drift V3 (30 patients, 24 h, no meal, < 1 mg/dL) and mass balances V4 (CHO in vs Ra integral; insulin dosed vs degradation + depot; < 0.1 %) | none |
+| sim-R4 | Extend equivalence V1/V2 to all 30 patients, with and without exercise, with modulators; legacy vs `PhysioState` path (closes sim-C1); RK4 step-size convergence V5 (closes M1); extreme multipliers 0.27–5.3 V6 (closes M2) | none |
+| sim-R5 | Emergent ISF/CR per patient vs CSV values V8; standard meal 50/100 g with bolus V7, qualitative form vs Dalla Man 2014 | none; V7 qualitative until reference data exist |
+| sim-R9 | Exercise heatmap V10 (intensity × duration, at/postprandial/below basal) and uncertainty band for alpha_SI | after fork PR #20 merges |
+| sim-R10 | If sim-R2 shows no effect at basal: modulators on `X + Ib` instead of `X` | owner decision; ODE change; citation required |
+
+Findings that point to a model error are reported, not fixed in the same run.
+
+---
+
 ## Session 2026-11-28 — Consolidation of master + claude/develop (authoritative)
 
 ### 1. What happened
