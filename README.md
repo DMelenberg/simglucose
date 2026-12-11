@@ -6,7 +6,7 @@
 
 A Type-1 Diabetes simulator implemented in Python for Reinforcement Learning purpose
 
-> **This is the DMelenberg fork** of [jxx123/simglucose](https://github.com/jxx123/simglucose), used as the simulator backend (git submodule) of [AID_Simulation_Suite](https://github.com/DMelenberg/AID_Simulation_Suite). It adds the Breton 2009 exercise states (16-state ODE), a `PhysioState` interface for multiplicative physiological modulators, a GPU-batched PyTorch backend and a few public accessors. Every deviation from upstream, with citations, is listed in [MODIFICATIONS.md](MODIFICATIONS.md). Agent/contributor rules: [CLAUDE.md](CLAUDE.md); open items: [docs/ROADMAP.md](docs/ROADMAP.md).
+> **This is the DMelenberg fork** of [jxx123/simglucose](https://github.com/jxx123/simglucose), used as the simulator backend (git submodule) of [AID_Simulation_Suite](https://github.com/DMelenberg/AID_Simulation_Suite). It adds three exercise states (16-state ODE; a heuristic, not yet the Breton/Dalla Man 2009 model, see MODIFICATIONS.md), a `PhysioState` interface for multiplicative physiological modulators, a GPU-batched PyTorch backend and a few public accessors. Every deviation from upstream, with citations, is listed in [MODIFICATIONS.md](MODIFICATIONS.md). Agent/contributor rules: [CLAUDE.md](CLAUDE.md); open items: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 This simulator is a python implementation of the FDA-approved [UVa/Padova Simulator (2008 version)](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4454102/) for research purpose only. The simulator includes 30 virtual patients, 10 adolescents, 10 adults, 10 children. There is [documentation of the virtual patient's parameters](https://github.com/jxx123/simglucose/blob/master/definitions_of_vpatient_parameters.md).
 
