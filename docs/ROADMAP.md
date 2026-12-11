@@ -49,7 +49,7 @@ changed in this session.
 
 | ID | Topic | Status |
 |----|-------|--------|
-| C1 | Legacy-params vs. PhysioState exercise path equivalence | **Open.** No test runs both paths with identical inputs. |
+| C1 | Legacy-params vs. PhysioState exercise path equivalence | **Closed 2026-12-11.** `tests/test_exercise_behaviour.py::test_legacy_and_physio_state_paths_agree`: max difference < 0.5 mg/dl (observed ~0.1; PhysioState holds exercise multipliers constant within each 1-min step). |
 | C3 | Torch backend equivalence *with exercise* | **Closed.** `TestExerciseEquivalence`: 30 min at HR 150, 6 h, max \|ΔBG\| ≈ 4e-10 mg/dL. Torch exercise defaults fixed to the documented 0.80/1.20 (were 0.01). |
 | — | `phys=None` reduces to upstream | **Covered.** `test_sim_engine.py::test_results_consistency` vs. upstream-generated CSV (`atol=1e-4`). |
 | C2 | Consumer PR #21 pinned an unpublished SHA | **Closed.** PR #21 closed 2026-05-05; HR/tau fields landed via PR #13. |
