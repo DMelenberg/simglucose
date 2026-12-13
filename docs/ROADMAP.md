@@ -8,7 +8,38 @@ This is the **simulator-side** roadmap. The companion repo `DMelenberg/aid_simul
 
 ---
 
-## Session 2026-11-28 — Consolidation of master + claude/develop (authoritative)
+## Session 2026-12-11 — Exercise model audit against the cited source (authoritative)
+
+### 1. Finding
+
+The exercise extension (Modification 1) was compared line by line with Dalla Man, Breton &
+Cobelli 2009 (DOI 10.1177/193229680900300107, PMC2769836) and Breton 2008
+(DOI 10.1177/193229680800200127, PMC2769710). **It matches neither.** Input (HR-reserve
+fraction instead of `HR - HRb` in bpm), state equations (linear lags instead of the Hill
+switch for Z and the HR integral for W), target terms (`Fsnc` instead of `Vm0`, `Vmx·X`
+instead of `Vmx·(X + Ib)`, no `Km` term), parameter values and units all differ. The
+documented "validated ranges" and "clinical validation scope" are not in either source.
+`MODIFICATIONS.md` Modification 1 now states this and lists every deviation. No code
+changed in this session.
+
+### 2. New / updated IDs
+
+| ID | Topic | Status |
+|----|-------|--------|
+| C4 | Implement Dalla Man 2009 Model C faithfully (numpy + torch, behavioural tests vs. the paper's simulated protocols) | **Blocked.** Implemented and tested against the PDF, but the printed Table 1 reproduces the paper's own AUCs only to within ~1/14 (see MODIFICATIONS.md Mod. 1); Breton 2008 gives no consistent substitute. Needs the authors' parameters or an owner decision to calibrate. Unmerged code: project files `exercise-model-c/`. |
+| C5 | Exercise SI term scales only `X`: zero effect at basal insulin, inverted sign below basal | **Closed 2026-12-11** for exercise: extra uptake now `Vmx·alpha_SI·W·(X+Ib)`, `alpha_SI` re-scaled to 5.0 (calibrated to Fig. 7 nadirs, not published), `tests/test_exercise_behaviour.py`. **Open:** `composite_SI` (circadian/menstrual/daily) still acts on `X` only — owner decision. Consumer must rescale its `alpha_SI` (new C6). |
+| C6 | AID `ExerciseConfig.alpha_SI` (default 1.20, bounds 0.8-2.0) assumes the old meaning | **Open.** Needs a paired consumer PR after this lands on master. |
+| M3 | Breton validation envelope | **Reopened.** The documented envelope was not supported by the source; corrected text in Modification 1. |
+
+### 3. Socratic questions
+
+- **CRITICAL (C5):** Should *any* SI multiplier act on `Vmx·X` (deviation) rather than on the absolute insulin action `Vmx·(X + Ib)`? As implemented, lowering basal turns every SI increase into a glucose rise.
+- **MAJOR:** The paper's parameters are in-silico assumptions, not fitted to data. Is Model C still the right target, or should a data-fitted model (e.g. later UVA/Padova exercise work) be preferred? Owner chose Model C on 2026-12-11.
+- **MINOR:** Model C needs `HRb` only; `max_hr` becomes unused in the ODE. Keep it in `PhysioState` for the consumer's HR generator?
+
+---
+
+## Session 2026-11-28 — Consolidation of master + claude/develop
 
 ### 1. What happened
 
@@ -18,7 +49,7 @@ This is the **simulator-side** roadmap. The companion repo `DMelenberg/aid_simul
 
 | ID | Topic | Status |
 |----|-------|--------|
-| C1 | Legacy-params vs. PhysioState exercise path equivalence | **Open.** No test runs both paths with identical inputs. |
+| C1 | Legacy-params vs. PhysioState exercise path equivalence | **Closed 2026-12-11.** `tests/test_exercise_behaviour.py::test_legacy_and_physio_state_paths_agree`: max difference < 0.5 mg/dl (observed ~0.1; PhysioState holds exercise multipliers constant within each 1-min step). |
 | C3 | Torch backend equivalence *with exercise* | **Closed.** `TestExerciseEquivalence`: 30 min at HR 150, 6 h, max \|ΔBG\| ≈ 4e-10 mg/dL. Torch exercise defaults fixed to the documented 0.80/1.20 (were 0.01). |
 | — | `phys=None` reduces to upstream | **Covered.** `test_sim_engine.py::test_results_consistency` vs. upstream-generated CSV (`atol=1e-4`). |
 | C2 | Consumer PR #21 pinned an unpublished SHA | **Closed.** PR #21 closed 2026-05-05; HR/tau fields landed via PR #13. |

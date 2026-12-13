@@ -93,7 +93,10 @@ _P = {name: i for i, name in enumerate(_PARAM_COLS)}
 # Exercise-related defaults (Breton 2008 parameters not present in CSV).
 _EXERCISE_DEFAULTS = {
     "alpha_GE": 0.80,       # = MODIFICATIONS.md default (was 0.01, inconsistent)
-    "alpha_SI": 1.20,       # = MODIFICATIONS.md default (was 0.01, inconsistent)
+    # alpha_SI scales exercise-driven extra uptake Vmx*alpha_SI*W*(X+Ib). NOT a published
+    # value: calibrated so that fasting 30 min at HR = 2*HRb lowers plasma glucose by ~28
+    # mg/dl (Dalla Man 2009, Fig. 7 top, read off the figure). See MODIFICATIONS.md.
+    "alpha_SI": 5.0,
     "tau_GE_on": 15.0,      # glucose effectiveness time constant (min)
     "tau_SI_on": 15.0,      # insulin sensitivity on-time constant (min)
     "tau_SI_off": 120.0,    # insulin sensitivity off-time constant (min)
@@ -232,7 +235,8 @@ def _patient_ode(
                         torch.zeros_like(x[:, 3]))
 
     # Insulin-dependent max glucose uptake (enhanced by exercise)
-    Vmt   = Vm0 + Vmx * x[:, 6] * SI_factor
+    # Exercise SI acts on the absolute insulin action (X + Ib), Dalla Man 2009 eq. 6
+    Vmt   = Vm0 + Vmx * x[:, 6] + Vmx * (SI_factor - 1.0) * (x[:, 6] + Ib)
     Kmt   = Km0
     Uidt  = Vmt * x[:, 4] / (Kmt + x[:, 4])
 
