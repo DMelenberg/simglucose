@@ -179,7 +179,14 @@ Initial-glucose overrides and CGM sensor noise are implemented in the consumer (
 
 `PhysioState` itself is defined by the consumer (`aid_simulation_suite/src/glucose_rl/physio_modulations.py`); the ODE reads these attributes via `getattr` with the defaults above, so any object exposing them works. When `phys is None` the legacy path reads `current_heart_rate`, `resting_heart_rate`, `max_heart_rate`, `tau_GE_on`, `tau_SI_on`, `tau_SI_off` from the patient params (backward compatibility only).
 
-The ODE also exposes two computed properties that aggregate the above fields: `composite_SI` (product of `circadian_SI`, `menstrual_SI`, `daily_SI`, and `exercise_SI`), applied to the insulin-dependent glucose uptake term `Vm0 + Vmx * x[6]`; and `composite_kabs` (currently equal to `menstrual_kabs`), applied to the gastric absorption rate.
+The ODE also exposes two computed properties that aggregate the above fields: `composite_SI` (product of `circadian_SI`, `menstrual_SI`, `daily_SI`, and `exercise_SI`), applied to the absolute insulin action in the insulin-dependent glucose uptake, `Vm0 + Vmx * x[6] + Vmx * (composite_SI - 1) * (x[6] + Ib)` (= `Vm0 + Vmx * (composite_SI * (X + Ib) - Ib)`, the form of Dalla Man 2009 eq. 6); and `composite_kabs` (currently equal to `menstrual_kabs`), applied to the gastric absorption rate.
+
+**SI multipliers act on X + Ib (sim-R10, 2026-12-13, owner-approved).** Until then `circadian_SI`, `menstrual_SI` and `daily_SI` multiplied only X, the deviation of insulin action from basal. AID validation sim-R2 (AID PR #85) measured the consequence: zero effect at basal insulin (max |ΔBG| 6e-10 mg/dL over 30 patients) and the wrong sign below basal (SI × 2 at zero insulin raised BG by 144 mg/dL in 12 h), the same error class as the exercise sign bug fixed in PR #20. Now every SI multiplier scales X + Ib, as exercise already did.
+- *Citation*: form of the insulin-action term from Dalla Man C, Breton MD, Cobelli C (2009), eq. 6, DOI 10.1177/193229680900300107; insulin sensitivity as a gain on total insulin action is the standard minimal-model definition (Bergman 1979, DOI 10.1152/ajpendo.1979.236.6.E667).
+- *Validation envelope*: multipliers 0.5–2 (sampler clips drift to [0.5, 2]); the effect magnitude at basal now depends on `Vmx * Ib`, i.e. on the patient's basal insulin uptake. Consumer-side magnitudes (`dawn_magnitude`, `menstrual_si_magnitude`, drift σ) were chosen when the factors were inert at basal and need re-checking against the clinical effect sizes (dawn now acts through SI and EGP together).
+- *Backward compatibility*: `SI_total == 1` adds nothing, so `phys=None` and a neutral `PhysioState` reduce exactly to base UVA/Padova (`tests/test_sim_engine.py`, `tests/test_si_modulators.py`).
+- *Tests*: `tests/test_si_modulators.py` (monotone in SI at 0, 0.5, 1, 1.5 × basal; effect at basal; neutral = legacy).
+- *Torch*: `t1dpatient_torch.py` has no circadian/menstrual/daily inputs, so nothing changes there; its exercise term already used X + Ib.
 
 **Citations**:
 
@@ -272,3 +279,4 @@ print(hasattr(patient, "set_basal_rate_multiplier"))  # True here
 - **2026-03-01**: PhysioState interface (`3229ecd`); hatchling build
 - **2026-06-09**: Exercise HR + time constants read from PhysioState (PR #13)
 - **2026-11-28**: Consolidated `claude/develop` into the master line (accessors, schema test, test fixes); this file re-verified against code
+- **2026-12-13**: sim-R10: circadian, menstrual and daily SI multipliers act on X + Ib like exercise (Modification 3)
