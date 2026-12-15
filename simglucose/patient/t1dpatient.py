@@ -185,10 +185,9 @@ class T1DPatient(Patient):
         # Legacy path: exercise only via hasattr(params, ...) for backward compat
         if phys is not None:
             GE_total = phys.exercise_GE          # 1 + alpha_GE * Y
-            # Exercise SI (1 + alpha_SI * W) acts on the ABSOLUTE insulin action, see
-            # Vmt below; circadian * menstrual * daily keep acting on X as before.
-            SI_exercise = getattr(phys, 'exercise_SI', 1.0)
-            SI_total = phys.composite_SI / SI_exercise
+            # All SI multipliers (circadian * menstrual * daily * exercise) act on the
+            # ABSOLUTE insulin action X + Ib, see Vmt below (sim-R10, 2026-12-13).
+            SI_total = phys.composite_SI
             kabs_factor = phys.composite_kabs    # menstrual gastric slowing
             EGP_factor = phys.circadian_EGP      # dawn cortisol-driven EGP increase
         else:
@@ -197,9 +196,8 @@ class T1DPatient(Patient):
             if hasattr(params, 'alpha_GE') and len(x) > 13:
                 GE_total = 1.0 + params.alpha_GE * x[13]
             SI_total = 1.0
-            SI_exercise = 1.0
             if hasattr(params, 'alpha_SI') and len(x) > 15:
-                SI_exercise = 1.0 + params.alpha_SI * x[15]
+                SI_total = 1.0 + params.alpha_SI * x[15]
             kabs_factor = 1.0
             EGP_factor = 1.0
 
@@ -252,14 +250,15 @@ class T1DPatient(Patient):
         dxdt[3] = (x[3] >= 0) * dxdt[3]
 
         # Insulin-dependent glucose utilization
-        # SI_total combines circadian + menstrual + daily drift (acts on X).
-        # Exercise follows Dalla Man 2009 eq. 6: Vmx*(1 + alpha*Z)*(X + Ib) - Vmx*Ib, i.e.
-        # the extra uptake scales with the absolute insulin action (X + Ib), not only with
-        # its deviation X from basal. Otherwise exercise has no effect at basal insulin
-        # and raises glucose when insulin is below basal.
-        Vmt = params.Vm0 + params.Vmx * x[6] * SI_total
-        if SI_exercise != 1.0:
-            Vmt = Vmt + params.Vmx * (SI_exercise - 1.0) * (x[6] + params.Ib)
+        # SI_total = circadian * menstrual * daily * exercise. Following the form of
+        # Dalla Man 2009 eq. 6, Vmx*SI*(X + Ib) - Vmx*Ib, every SI multiplier scales the
+        # ABSOLUTE insulin action X + Ib, not only its deviation X from basal. On X alone
+        # a multiplier has no effect at basal insulin and the wrong sign below basal
+        # (measured in AID validation sim-R2; fixed for exercise in PR #20, for the other
+        # modulators in sim-R10). SI_total == 1 reduces exactly to base UVA/Padova.
+        Vmt = params.Vm0 + params.Vmx * x[6]
+        if SI_total != 1.0:
+            Vmt = Vmt + params.Vmx * (SI_total - 1.0) * (x[6] + params.Ib)
         Kmt = params.Km0
         Uidt = Vmt * x[4] / (Kmt + x[4])
         dxdt[4] = -Uidt + params.k1 * x[3] - params.k2 * x[4]
